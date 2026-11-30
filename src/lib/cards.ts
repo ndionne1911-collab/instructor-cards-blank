@@ -1,4 +1,5 @@
 import { daysUntil, formatDate, isValidISODate, todayISO } from "@/lib/dates";
+import { normalizeExportedPhotos, type ExportedPhotos } from "@/lib/photos";
 import {
   APP_ID,
   EXPIRING_WINDOW_DAYS,
@@ -475,6 +476,10 @@ export function normalizeDiscipline(value: unknown, index: number): Discipline {
 }
 
 export function parseBackup(text: string): AppData {
+  return parseBackupBundle(text).data;
+}
+
+export function parseBackupBundle(text: string): { data: AppData; photos: ExportedPhotos } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -484,31 +489,36 @@ export function parseBackup(text: string): AppData {
 
   const record = asRecord(parsed);
   const list = Array.isArray(parsed) ? parsed : record && Array.isArray(record.disciplines) ? record.disciplines : null;
-  if (!list) throw new Error("That file doesn't contain a list of instructor cards.");
+  if (!list) throw new Error("That file doesn't contain a list of cards.");
   if (record && record.version !== undefined && record.version !== 1) {
-    throw new Error("That backup is from a newer version of Instructor Cards.");
+    throw new Error("That backup is from a newer version of Card Tracker.");
   }
   if (list.length > CARD_LIMIT) {
     throw new Error(`That file has more than ${CARD_LIMIT} cards.`);
   }
 
   const seen = new Set<string>();
+  const idMap: Record<string, string> = {};
   const disciplines = list.map((entry, index) => {
     const discipline = normalizeDiscipline(entry, index);
+    const originalId = discipline.id;
     if (seen.has(discipline.id)) discipline.id = crypto.randomUUID();
     seen.add(discipline.id);
+    idMap[originalId] = discipline.id;
     return discipline;
   });
-  return { version: 1, disciplines };
+  const photos = normalizeExportedPhotos(record?.photos, idMap);
+  return { data: { version: 1, disciplines }, photos };
 }
 
-export function serializeBackup(data: AppData, now = new Date()): string {
+export function serializeBackup(data: AppData, now = new Date(), photos: ExportedPhotos = {}): string {
   return JSON.stringify(
     {
       app: APP_ID,
       version: 1,
       exportedAt: now.toISOString(),
       disciplines: data.disciplines,
+      photos,
     },
     null,
     2,

@@ -1,6 +1,7 @@
 export const STORAGE_KEY = "instructor-cards-blank.v1";
 export const THEME_KEY = "instructor-cards-blank.theme";
 export const APP_ID = "instructor-cards-blank";
+export const PHOTO_DB_NAME = "instructor-cards-blank.photos";
 export const EXPIRING_WINDOW_DAYS = 90;
 
 export type ClassLog = {

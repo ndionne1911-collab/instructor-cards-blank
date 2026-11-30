@@ -80,7 +80,7 @@ export function DisciplineFormDialog({
               label="Card expiration"
               htmlFor={`${formId}-expiration`}
               error={errors.expirationDate}
-              hint="The date printed on the instructor card."
+              hint="The date printed on the card."
             >
               <Input
                 id={`${formId}-expiration`}
@@ -94,7 +94,7 @@ export function DisciplineFormDialog({
               label="Classes required"
               htmlFor={`${formId}-required`}
               error={errors.classesRequired}
-              hint="How many you must teach to keep this certification. Leave blank if you don't know yet."
+              hint="How many classes this certification requires. Leave blank if you don't know yet."
             >
               <Input
                 id={`${formId}-required`}
@@ -123,7 +123,7 @@ export function DisciplineFormDialog({
               label="Cycle start"
               htmlFor={`${formId}-start`}
               error={errors.cycleStartDate}
-              hint="Optional. When this teaching cycle began."
+              hint="Optional. When this cycle began."
             >
               <Input
                 id={`${formId}-start`}
@@ -139,7 +139,7 @@ export function DisciplineFormDialog({
                 className="min-h-24 text-base md:text-base"
                 value={draft.notes}
                 onChange={(event) => update("notes", event.target.value)}
-                placeholder="Affiliate, classroom, or anything you need at renewal."
+                placeholder="Anything you want to remember at renewal."
               />
             </Field>
           </div>
@@ -196,7 +196,7 @@ export function CycleDialog({
         <DialogHeader>
           <DialogTitle className="text-lg">Start a new {name} cycle</DialogTitle>
           <DialogDescription>
-            The class count goes back to zero. Teaching history stays on the card.
+            The class count goes back to zero. Class history stays on the card.
           </DialogDescription>
         </DialogHeader>
         <form id={formId} className="grid gap-4" onSubmit={submit} noValidate>
@@ -298,22 +298,26 @@ export function DeleteDialog({
 
 export function ImportDialog({
   backup,
+  photoCount = 0,
   onClose,
   onConfirm,
 }: {
   backup: AppData;
+  photoCount?: number;
   onClose: () => void;
   onConfirm: () => void;
 }) {
   const count = backup.disciplines.length;
   const label = count === 1 ? "1 card" : `${count} cards`;
+  const photoLabel =
+    photoCount === 0 ? "" : photoCount === 1 ? " and 1 photo" : ` and ${photoCount} photos`;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="text-lg">Replace cards on this device?</DialogTitle>
           <DialogDescription>
-            This backup has {label}. The cards stored here now will be overwritten.
+            This backup has {label}{photoLabel}. The cards stored here now will be overwritten.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="flex-col sm:flex-row">

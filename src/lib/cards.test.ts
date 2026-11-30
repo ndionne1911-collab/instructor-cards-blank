@@ -8,6 +8,7 @@ import {
   disciplineStatuses,
   emptyDraft,
   parseBackup,
+  parseBackupBundle,
   parseCycleDraft,
   parseDraft,
   serializeBackup,
@@ -245,7 +246,7 @@ describe("backup json", () => {
 
   it("rejects files that are not a card list and repairs duplicate ids", () => {
     expect(() => parseBackup("[]")).not.toThrow();
-    expect(() => parseBackup('{"hello":true}')).toThrow(/instructor cards/i);
+    expect(() => parseBackup('{"hello":true}')).toThrow(/list of cards/i);
     expect(() => parseBackup("not-json")).toThrow(/isn't JSON/i);
     expect(() => parseBackup('{"version":2,"disciplines":[]}')).toThrow(/newer version/i);
 
@@ -296,5 +297,25 @@ describe("forms", () => {
       ok: true,
       value: { expirationDate: "2027-12-01", cycleStartDate: null, classesRequired: null },
     });
+  });
+});
+
+describe("backup photos", () => {
+  it("round-trips photos in a backup without changing card data", () => {
+    const card = createDiscipline("BLS", TODAY);
+    const photos = {
+      [card.id]: { front: { mime: "image/jpeg" as const, data: "QQ==" } },
+    };
+    const raw = serializeBackup({ version: 1, disciplines: [card] }, TODAY, photos);
+    const bundle = parseBackupBundle(raw);
+    expect(bundle.data.disciplines[0]?.name).toBe("BLS");
+    expect(bundle.photos[card.id]?.front).toEqual({ mime: "image/jpeg", data: "QQ==" });
+  });
+
+  it("imports a roster that has no photos field", () => {
+    const card = createDiscipline("BLS", TODAY);
+    const bundle = parseBackupBundle(JSON.stringify({ version: 1, disciplines: [card] }));
+    expect(bundle.data.disciplines).toHaveLength(1);
+    expect(bundle.photos).toEqual({});
   });
 });

@@ -5,9 +5,9 @@ export const dynamic = "force-static";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Instructor Cards",
-    short_name: "Cards",
-    description: "Track EMS instructor certifications, classes taught, and card expirations.",
+    name: "Card Tracker",
+    short_name: "Card Tracker",
+    description: "Track certification cards, expiration dates, and class requirements.",
     start_url: `${BASE_PATH}/`,
     scope: `${BASE_PATH}/`,
     display: "standalone",

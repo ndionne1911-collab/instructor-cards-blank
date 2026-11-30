@@ -16,13 +16,13 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Instructor Cards",
+  title: "Card Tracker",
   description:
-    "Track EMS instructor certifications, classes taught, and card expirations. Saved on this device.",
-  applicationName: "Instructor Cards",
+    "Track certification cards, expiration dates, and class requirements. Saved on this device.",
+  applicationName: "Card Tracker",
   appleWebApp: {
     capable: true,
-    title: "Instructor Cards",
+    title: "Card Tracker",
     statusBarStyle: "default",
   },
   icons: {

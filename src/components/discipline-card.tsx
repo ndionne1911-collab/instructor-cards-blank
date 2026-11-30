@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { CardPhotos } from "@/components/card-photos";
 import { Button } from "@/components/ui/button";
 import {
   classesStillNeeded,
@@ -113,6 +114,8 @@ export function DisciplineCard({
             }
           />
         </dl>
+
+        <CardPhotos disciplineId={discipline.id} name={discipline.name} />
 
         <div className="flex items-stretch gap-2">
           <Button

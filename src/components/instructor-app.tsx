@@ -24,12 +24,21 @@ import {
   startNewCycle,
   summaryText,
   parseBackup,
+  parseBackupBundle,
 } from "@/lib/cards";
 import { todayISO } from "@/lib/dates";
 import { readCards, readCardsRaw, subscribeCards, subscribeTheme, readTheme, writeCards, writeTheme } from "@/lib/card-store";
 import type { AppData, Discipline, StatusKind } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { BASE_PATH } from "@/lib/base-path";
+import {
+  clearAllPhotos,
+  countExportedPhotos,
+  deletePhotosForDiscipline,
+  exportPhotosFor,
+  replaceAllPhotos,
+  type ExportedPhotos,
+} from "@/lib/photos";
 
 type Theme = "light" | "dark";
 
@@ -38,7 +47,7 @@ type ActiveDialog =
   | { type: "edit"; id: string }
   | { type: "cycle"; id: string }
   | { type: "delete"; id: string }
-  | { type: "import"; backup: AppData };
+  | { type: "import"; backup: AppData; photos: ExportedPhotos };
 
 const TONE_CLASS: Record<StatusKind | "empty", string> = {
   ok: "bg-status-ok-bg text-status-ok",
@@ -114,8 +123,18 @@ export function InstructorApp() {
     applyTheme(next);
   }
 
-  function exportBackup() {
-    const blob = new Blob([serializeBackup(stored?.data ?? readCards().data)], { type: "application/json" });
+  async function exportBackup() {
+    const data = stored?.data ?? readCards().data;
+    let photos = {};
+    let photoNote = "";
+    try {
+      photos = await exportPhotosFor(data.disciplines.map((discipline) => discipline.id));
+      const count = countExportedPhotos(photos);
+      photoNote = count === 0 ? "" : count === 1 ? ", including 1 photo" : `, including ${count} photos`;
+    } catch {
+      photoNote = ", but photos could not be included";
+    }
+    const blob = new Blob([serializeBackup(data, new Date(), photos)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -124,7 +143,7 @@ export function InstructorApp() {
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
-    notify("Backup downloaded.");
+    notify(`Backup downloaded${photoNote}.`);
     setImportError(null);
   }
 
@@ -132,9 +151,9 @@ export function InstructorApp() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const backup = parseBackup(String(reader.result ?? ""));
+        const bundle = parseBackupBundle(String(reader.result ?? ""));
         setImportError(null);
-        setDialog({ type: "import", backup });
+        setDialog({ type: "import", backup: bundle.data, photos: bundle.photos });
       } catch (error) {
         setNotice(null);
         setImportError(error instanceof Error ? error.message : "Could not read that file.");
@@ -158,9 +177,9 @@ export function InstructorApp() {
         <div className="mx-auto flex w-full max-w-lg items-center justify-between gap-3 px-4 py-3">
           <div>
             <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              EMS instructor
+              Certifications
             </p>
-            <h1 className="text-xl font-semibold tracking-tight">Instructor cards</h1>
+            <h1 className="text-xl font-semibold tracking-tight">Card Tracker</h1>
           </div>
           <div className="flex items-center gap-2">
             <Button type="button" variant="outline" className="h-11 px-3" onClick={toggleTheme}>
@@ -205,6 +224,7 @@ export function InstructorApp() {
                   className="mt-3 h-11"
                   onClick={() => {
                     persist(() => createEmptyData());
+                    void clearAllPhotos();
                     notify("Started over with no certifications.");
                   }}
                 >
@@ -260,8 +280,8 @@ export function InstructorApp() {
               <h2 className="text-base font-semibold">Backup</h2>
               <p className="mt-1 text-sm text-muted-foreground">
                 {offlineReady
-                  ? "Saved on this device, and this page can open offline."
-                  : "Saved on this device. Export a copy before you clear browser data, or to move phones."}
+                  ? "Saved on this device, including card photos, and this page can open offline."
+                  : "Saved on this device, including card photos. Export a copy before you clear browser data, or to move phones."}
               </p>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <Button type="button" variant="outline" className="h-12" onClick={exportBackup}>
@@ -343,10 +363,12 @@ export function InstructorApp() {
           name={deleting.name}
           onClose={() => setDialog(null)}
           onConfirm={() => {
+            const id = deleting.id;
             persist((current) => ({
               ...current,
-              disciplines: current.disciplines.filter((item) => item.id !== deleting.id),
+              disciplines: current.disciplines.filter((item) => item.id !== id),
             }));
+            void deletePhotosForDiscipline(id);
             setDialog(null);
             notify(`${deleting.name} deleted.`);
           }}
@@ -356,15 +378,23 @@ export function InstructorApp() {
       {dialog?.type === "import" ? (
         <ImportDialog
           backup={dialog.backup}
+          photoCount={countExportedPhotos(dialog.photos)}
           onClose={() => setDialog(null)}
           onConfirm={() => {
             const backup = dialog.backup;
+            const photos = dialog.photos;
             persist(() => backup);
+            void replaceAllPhotos(photos).catch(() => {
+              setImportError("Cards were imported, but photos could not be saved on this device.");
+            });
             setDialog(null);
+            const photoCount = countExportedPhotos(photos);
+            const photoNote =
+              photoCount === 0 ? "" : photoCount === 1 ? " and 1 photo" : ` and ${photoCount} photos`;
             notify(
               backup.disciplines.length === 1
-                ? "Imported 1 card."
-                : `Imported ${backup.disciplines.length} cards.`,
+                ? `Imported 1 card${photoNote}.`
+                : `Imported ${backup.disciplines.length} cards${photoNote}.`,
             );
           }}
         />
