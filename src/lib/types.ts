@@ -1,0 +1,76 @@
+export const STORAGE_KEY = "instructor-cards-blank.v1";
+export const THEME_KEY = "instructor-cards-blank.theme";
+export const APP_ID = "instructor-cards-blank";
+export const EXPIRING_WINDOW_DAYS = 90;
+
+export type ClassLog = {
+  id: string;
+  /** ISO timestamp of the tap. */
+  at: string;
+  /** Local calendar day of the tap, YYYY-MM-DD. */
+  date: string;
+  delta: 1 | -1;
+  cycleId: string;
+};
+
+export type CycleRecord = {
+  id: string;
+  startDate: string | null;
+  expirationDate: string | null;
+  classesRequired: number | null;
+  /** Classes taught when this cycle was closed by a renewal. Null while current. */
+  classesTaughtAtClose: number | null;
+  closedOn: string | null;
+};
+
+export type Discipline = {
+  id: string;
+  name: string;
+  expirationDate: string | null;
+  cycleStartDate: string | null;
+  classesTaught: number;
+  classesRequired: number | null;
+  notes: string;
+  cycleId: string;
+  cycles: CycleRecord[];
+  logs: ClassLog[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AppData = {
+  version: 1;
+  disciplines: Discipline[];
+};
+
+export type StatusKind =
+  | "needs-details"
+  | "expired"
+  | "expiring"
+  | "requirement"
+  | "ok";
+
+export type StatusChip = {
+  kind: StatusKind;
+  label: string;
+};
+
+export type DisciplineDraft = {
+  name: string;
+  expirationDate: string;
+  cycleStartDate: string;
+  classesTaught: string;
+  classesRequired: string;
+  notes: string;
+};
+
+export type DisciplineInput = {
+  name: string;
+  expirationDate: string | null;
+  cycleStartDate: string | null;
+  classesTaught: number;
+  classesRequired: number | null;
+  notes: string;
+};
+
+export type FieldErrors = Partial<Record<keyof DisciplineDraft, string>>;
