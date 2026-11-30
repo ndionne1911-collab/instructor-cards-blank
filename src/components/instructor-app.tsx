@@ -177,9 +177,6 @@ export function InstructorApp() {
       <header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex w-full max-w-lg items-center justify-between gap-3 px-4 py-3">
           <div>
-            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Anything that expires
-            </p>
             <h1 className="text-xl font-semibold tracking-tight">Card Tracker</h1>
           </div>
           <div className="flex items-center gap-2">
