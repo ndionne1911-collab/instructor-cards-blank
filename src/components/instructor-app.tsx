@@ -54,6 +54,7 @@ const TONE_CLASS: Record<StatusKind | "empty", string> = {
   expiring: "bg-status-expiring-bg text-status-expiring",
   expired: "bg-status-expired-bg text-status-expired",
   requirement: "bg-status-requirement-bg text-status-requirement",
+  ce: "bg-status-requirement-bg text-status-requirement",
   "needs-details": "bg-primary text-primary-foreground",
   empty: "bg-muted text-foreground",
 };
@@ -128,7 +129,7 @@ export function InstructorApp() {
     let photos = {};
     let photoNote = "";
     try {
-      photos = await exportPhotosFor(data.disciplines.map((discipline) => discipline.id));
+      photos = await exportPhotosFor(data.disciplines.map((discipline) => ({ id: discipline.id, ceEntryIds: (discipline.ceEntries ?? []).map((entry) => entry.id) })));
       const count = countExportedPhotos(photos);
       photoNote = count === 0 ? "" : count === 1 ? ", including 1 photo" : `, including ${count} photos`;
     } catch {
@@ -177,7 +178,7 @@ export function InstructorApp() {
         <div className="mx-auto flex w-full max-w-lg items-center justify-between gap-3 px-4 py-3">
           <div>
             <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Certifications
+              Anything that expires
             </p>
             <h1 className="text-xl font-semibold tracking-tight">Card Tracker</h1>
           </div>
@@ -225,7 +226,7 @@ export function InstructorApp() {
                   onClick={() => {
                     persist(() => createEmptyData());
                     void clearAllPhotos();
-                    notify("Started over with no certifications.");
+                    notify("Started over with no cards.");
                   }}
                 >
                   Start fresh
@@ -251,9 +252,9 @@ export function InstructorApp() {
 
             {sorted.length === 0 ? (
               <section className="rounded-2xl bg-card px-4 py-8 text-center shadow-sm ring-1 ring-foreground/10">
-                <h2 className="text-lg font-semibold">No certifications yet</h2>
+                <h2 className="text-lg font-semibold">Nothing here yet</h2>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  This app starts empty. Tap Add a certification to create your first card. Each card tracks classes taught and its expiration date.
+                  This app starts empty. Add a certification, license, permit, or anything that expires. You choose what to track on each card.
                 </p>
                 <Button type="button" className="mt-4 h-12 px-5 font-semibold" onClick={() => setDialog({ type: "add" })}>
                   Add a certification
@@ -271,6 +272,7 @@ export function InstructorApp() {
                     onEdit={() => setDialog({ type: "edit", id: discipline.id })}
                     onCycle={() => setDialog({ type: "cycle", id: discipline.id })}
                     onDelete={() => setDialog({ type: "delete", id: discipline.id })}
+                    onUpdate={(recipe) => updateDiscipline(discipline.id, recipe)}
                   />
                 ))}
               </div>
@@ -348,6 +350,7 @@ export function InstructorApp() {
             expirationDate: "",
             cycleStartDate: todayISO(today),
             classesRequired: cycling.classesRequired === null ? "" : String(cycling.classesRequired),
+            ceHoursRequired: cycling.ceHoursRequired === null ? "" : String(cycling.ceHoursRequired),
           }}
           onClose={() => setDialog(null)}
           onSubmit={(value) => {

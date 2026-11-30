@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Card Tracker",
     short_name: "Card Tracker",
-    description: "Track certification cards, expiration dates, and class requirements.",
+    description: "Track certifications, licenses, permits, or anything that expires.",
     start_url: `${BASE_PATH}/`,
     scope: `${BASE_PATH}/`,
     display: "standalone",

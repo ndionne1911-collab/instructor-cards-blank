@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { CardPhotos } from "@/components/card-photos";
+import { CeSection } from "@/components/ce-section";
 import { Button } from "@/components/ui/button";
 import {
   classesStillNeeded,
@@ -22,6 +23,7 @@ const CHIP_CLASS: Record<StatusKind, string> = {
   expiring: "bg-status-expiring-bg text-status-expiring",
   expired: "bg-status-expired-bg text-status-expired",
   requirement: "bg-status-requirement-bg text-status-requirement",
+  ce: "bg-status-requirement-bg text-status-requirement",
   "needs-details": "bg-status-details-bg text-status-details",
 };
 
@@ -30,6 +32,7 @@ const BAR_CLASS: Record<StatusKind, string> = {
   expiring: "bg-status-expiring",
   expired: "bg-status-expired",
   requirement: "bg-status-requirement",
+  ce: "bg-status-requirement",
   "needs-details": "bg-status-details",
 };
 
@@ -43,6 +46,7 @@ export function DisciplineCard({
   onEdit,
   onCycle,
   onDelete,
+  onUpdate,
 }: {
   discipline: Discipline;
   today: Date;
@@ -51,6 +55,7 @@ export function DisciplineCard({
   onEdit: () => void;
   onCycle: () => void;
   onDelete: () => void;
+  onUpdate: (recipe: (current: Discipline) => Discipline) => void;
 }) {
   const chips = disciplineStatuses(discipline, today);
   const tone = primaryStatus(chips);
@@ -140,6 +145,8 @@ export function DisciplineCard({
           {discipline.name}: {discipline.classesTaught}{" "}
           {discipline.classesTaught === 1 ? "class" : "classes"} taught this cycle.
         </p>
+
+        <CeSection discipline={discipline} today={today} onUpdate={onUpdate} />
 
         {discipline.notes ? (
           <p className="rounded-xl bg-muted px-3 py-2 text-sm whitespace-pre-wrap">
@@ -269,6 +276,7 @@ function EarlierCycle({ cycle, discipline }: { cycle: CycleRecord; discipline: D
     cycle.startDate ? `Started ${formatDate(cycle.startDate)}` : null,
     cycle.closedOn ? `Renewed ${formatDate(cycle.closedOn)}` : null,
     cycle.classesTaughtAtClose !== null ? `${cycle.classesTaughtAtClose} classes at renewal` : null,
+    cycle.ceHoursAtClose !== null ? `${cycle.ceHoursAtClose} continuing education at renewal` : null,
     cycle.expirationDate ? `Card date ${formatDate(cycle.expirationDate)}` : null,
   ].filter(Boolean);
 

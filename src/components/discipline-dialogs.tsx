@@ -14,7 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { parseCycleDraft, parseDraft, type CycleDraft } from "@/lib/cards";
+import { parseCycleDraft, parseDraft, UNIT_PRESETS, type CycleDraft } from "@/lib/cards";
 import { daysUntil, isValidISODate } from "@/lib/dates";
 import type { AppData, DisciplineDraft, DisciplineInput, FieldErrors } from "@/lib/types";
 
@@ -55,24 +55,29 @@ export function DisciplineFormDialog({
       <DialogContent className="flex max-h-[min(40rem,calc(100dvh-1.5rem))] flex-col gap-3 overflow-hidden sm:max-w-md">
         <DialogHeader className="shrink-0 pr-8">
           <DialogTitle className="text-lg">
-            {mode === "add" ? "Add a certification" : `Edit ${initialDraft.name || "certification"}`}
+            {mode === "add" ? "Add a card" : `Edit ${initialDraft.name || "card"}`}
           </DialogTitle>
           <DialogDescription>
             {mode === "add"
-              ? "Type any name, including one that is not already on the list. Set the expiration and classes required now, or later."
-              : "Change the expiration date, how many classes this certification requires, or the other details."}
+              ? "Add a certification, license, permit, or anything that expires. Set the details now, or later."
+              : "Update the expiration, class count, continuing education, or other details."}
           </DialogDescription>
         </DialogHeader>
         <form id={formId} className="flex min-h-0 flex-1 flex-col gap-3" onSubmit={submit} noValidate>
           <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto pr-1">
-            <Field label="Certification" htmlFor={`${formId}-name`} error={errors.name}>
+            <Field
+              label="Name"
+              htmlFor={`${formId}-name`}
+              error={errors.name}
+              hint="Certification, license, permit, or anything that expires."
+            >
               <Input
                 id={`${formId}-name`}
                 className={controlClass}
                 value={draft.name}
                 onChange={(event) => update("name", event.target.value)}
                 autoComplete="off"
-                placeholder="PALS"
+                placeholder="Name of the card"
                 autoFocus={mode === "add"}
               />
             </Field>
@@ -94,7 +99,7 @@ export function DisciplineFormDialog({
               label="Classes required"
               htmlFor={`${formId}-required`}
               error={errors.classesRequired}
-              hint="How many classes this certification requires. Leave blank if you don't know yet."
+              hint="Optional. How many classes this card requires this cycle, if you track classes."
             >
               <Input
                 id={`${formId}-required`}
@@ -117,6 +122,54 @@ export function DisciplineFormDialog({
                 inputMode="numeric"
                 value={draft.classesTaught}
                 onChange={(event) => update("classesTaught", event.target.value)}
+              />
+            </Field>
+            <div className="grid gap-2">
+              <Field
+                label="Continuing-education unit"
+                htmlFor={`${formId}-ce-unit`}
+                error={errors.ceUnit}
+                hint="Optional. Use whatever unit this card needs: hours, CEUs, credits, contact hours, PDHs, or your own name."
+              >
+                <Input
+                  id={`${formId}-ce-unit`}
+                  className={controlClass}
+                  value={draft.ceUnit}
+                  onChange={(event) => update("ceUnit", event.target.value)}
+                  autoComplete="off"
+                  placeholder="hours, CEUs, credits…"
+                />
+              </Field>
+              <div>
+                <p className="text-xs text-muted-foreground">Suggestions, if you want a head start. They stay editable.</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {UNIT_PRESETS.map((unit) => (
+                    <Button
+                      key={unit}
+                      type="button"
+                      variant="outline"
+                      className="h-8 px-2.5 text-xs"
+                      onClick={() => update("ceUnit", unit)}
+                    >
+                      {unit}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <Field
+              label="Continuing education required this cycle"
+              htmlFor={`${formId}-ce-required`}
+              error={errors.ceHoursRequired}
+              hint="Optional. Leave blank if this card has no continuing-education requirement."
+            >
+              <Input
+                id={`${formId}-ce-required`}
+                className={controlClass}
+                inputMode="decimal"
+                value={draft.ceHoursRequired}
+                onChange={(event) => update("ceHoursRequired", event.target.value)}
+                placeholder="24"
               />
             </Field>
             <Field
@@ -148,7 +201,7 @@ export function DisciplineFormDialog({
               Cancel
             </Button>
             <Button type="submit" className="h-12 font-semibold">
-              {mode === "add" ? "Add certification" : "Save"}
+              {mode === "add" ? "Add card" : "Save"}
             </Button>
           </DialogFooter>
         </form>
@@ -172,6 +225,7 @@ export function CycleDialog({
     expirationDate: string;
     cycleStartDate: string | null;
     classesRequired: number | null;
+    ceHoursRequired: number | null;
   }) => void;
 }) {
   const formId = useId();
@@ -248,6 +302,23 @@ export function CycleDialog({
               onChange={(event) => {
                 setDraft((current) => ({ ...current, classesRequired: event.target.value }));
                 setErrors((current) => ({ ...current, classesRequired: undefined }));
+              }}
+            />
+          </Field>
+          <Field
+            label="Continuing education required"
+            htmlFor={`${formId}-ce-required`}
+            error={errors.ceHoursRequired}
+            hint="Optional. Leave blank if this card has no continuing-education requirement."
+          >
+            <Input
+              id={`${formId}-ce-required`}
+              className={controlClass}
+              inputMode="decimal"
+              value={draft.ceHoursRequired}
+              onChange={(event) => {
+                setDraft((current) => ({ ...current, ceHoursRequired: event.target.value }));
+                setErrors((current) => ({ ...current, ceHoursRequired: undefined }));
               }}
             />
           </Field>

@@ -1,6 +1,6 @@
 # Card Tracker
 
-A phone-first tracker for certification cards. Each discipline is a card with an expiration date, an optional class requirement, and a running count of classes this cycle. Tap **+1 class taught** after a class. Every tap is kept, with the date, on that card. You can also photograph the front and back of a physical card; those photos stay on the device and are included in a JSON backup.
+A phone-first tracker for certifications, licenses, permits, or anything that expires. Each discipline is a card with an expiration date, an optional class requirement, and a running count of classes this cycle. Tap **+1 class taught** after a class. Every tap is kept, with the date, on that card. You can also photograph the front and back of a physical card; those photos stay on the device and are included in a JSON backup.
 
 Cards and photos are stored in the browser on this device. There is no account and no server. Export JSON to keep a backup or move the roster to another phone, then import it there.
 

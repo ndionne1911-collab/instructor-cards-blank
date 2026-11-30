@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  addCeEntry,
   adjustClasses,
+  applyDisciplineInput,
   compareByExpiration,
+  ceHoursLogged,
+  ceUnitLabel,
   createDiscipline,
   createEmptyData,
   disciplineStatuses,
   emptyDraft,
   parseBackup,
+  removeCeEntry,
   parseBackupBundle,
   parseCycleDraft,
   parseDraft,
@@ -15,6 +20,7 @@ import {
   sortDisciplines,
   startNewCycle,
   summaryText,
+  usedCeCategories,
 } from "@/lib/cards";
 import { daysUntil } from "@/lib/dates";
 import { loadAppData, saveAppData } from "@/lib/storage";
@@ -196,7 +202,7 @@ describe("class log and renewal", () => {
     );
     const renewed = startNewCycle(
       logged,
-      { expirationDate: "2027-12-01", cycleStartDate: "2026-12-01", classesRequired: 8 },
+      { expirationDate: "2027-12-01", cycleStartDate: "2026-12-01", classesRequired: 8, ceHoursRequired: null },
       TODAY,
     );
 
@@ -277,6 +283,8 @@ describe("forms", () => {
         cycleStartDate: null,
         classesTaught: 0,
         classesRequired: 10,
+        ceUnit: "",
+        ceHoursRequired: null,
         notes: "Affiliate",
       },
     });
@@ -285,17 +293,23 @@ describe("forms", () => {
   });
 
   it("requires a new expiration when renewing", () => {
-    expect(parseCycleDraft({ expirationDate: "", cycleStartDate: "2026-12-01", classesRequired: "4" }).ok).toBe(
+    expect(parseCycleDraft({ expirationDate: "", cycleStartDate: "2026-12-01", classesRequired: "4", ceHoursRequired: "" }).ok).toBe(
       false,
     );
     const parsed = parseCycleDraft({
       expirationDate: "2027-12-01",
       cycleStartDate: "",
       classesRequired: "",
+      ceHoursRequired: "",
     });
     expect(parsed).toEqual({
       ok: true,
-      value: { expirationDate: "2027-12-01", cycleStartDate: null, classesRequired: null },
+      value: {
+        expirationDate: "2027-12-01",
+        cycleStartDate: null,
+        classesRequired: null,
+        ceHoursRequired: null,
+      },
     });
   });
 });
@@ -317,5 +331,55 @@ describe("backup photos", () => {
     const bundle = parseBackupBundle(JSON.stringify({ version: 1, disciplines: [card] }));
     expect(bundle.data.disciplines).toHaveLength(1);
     expect(bundle.photos).toEqual({});
+  });
+});
+
+describe("continuing education", () => {
+  it("logs optional entries in a user-chosen unit and totals the current cycle", () => {
+    const started = applyDisciplineInput(
+      createDiscipline("Journeyman license", TODAY),
+      {
+        name: "Journeyman license",
+        expirationDate: "2027-05-01",
+        cycleStartDate: null,
+        classesTaught: 0,
+        classesRequired: 0,
+        ceUnit: "PDHs",
+        ceHoursRequired: 8,
+        notes: "",
+      },
+      TODAY,
+    );
+    const first = addCeEntry(started, { date: "2026-11-01", title: "Code update", hours: 4.5, category: "Technical" }, TODAY);
+    const second = addCeEntry(first, { date: "2026-11-15", title: "Safety", hours: 2, category: "" }, TODAY);
+    expect(ceHoursLogged(second)).toBe(6.5);
+    expect(ceUnitLabel(second)).toBe("PDHs");
+    expect(usedCeCategories(second)).toEqual(["Technical"]);
+    const chips = disciplineStatuses(second, TODAY).map((chip) => chip.label);
+    expect(chips).toContain("PDHs not yet met");
+
+    const removed = removeCeEntry(second, first.ceEntries[0]!.id);
+    expect(ceHoursLogged(removed)).toBe(2);
+
+    const renewed = startNewCycle(
+      second,
+      { expirationDate: "2028-05-01", cycleStartDate: "2027-05-01", classesRequired: 0, ceHoursRequired: 10 },
+      TODAY,
+    );
+    expect(ceHoursLogged(renewed)).toBe(0);
+    expect(renewed.ceHoursRequired).toBe(10);
+    expect(renewed.ceUnit).toBe("PDHs");
+    const closed = renewed.cycles.find((cycle) => cycle.id === second.cycleId);
+    expect(closed?.ceHoursAtClose).toBe(6.5);
+    expect(renewed.ceEntries).toHaveLength(2);
+  });
+
+  it("imports older backups that have no continuing-education fields", () => {
+    const card = createDiscipline("BLS", TODAY);
+    const { ceUnit, ceHoursRequired, ceEntries, ...legacy } = card;
+    const parsed = parseBackup(JSON.stringify({ version: 1, disciplines: [legacy] }));
+    expect(parsed.disciplines[0]?.ceUnit).toBe("");
+    expect(parsed.disciplines[0]?.ceHoursRequired).toBeNull();
+    expect(parsed.disciplines[0]?.ceEntries).toEqual([]);
   });
 });

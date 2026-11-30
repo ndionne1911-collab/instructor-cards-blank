@@ -8,7 +8,13 @@ export type ExportedPhoto = {
   data: string;
 };
 
-export type ExportedPhotos = Record<string, Partial<Record<PhotoSide, ExportedPhoto>>>;
+export type DisciplinePhotosExport = {
+  front?: ExportedPhoto;
+  back?: ExportedPhoto;
+  ce?: Record<string, ExportedPhoto>;
+};
+
+export type ExportedPhotos = Record<string, DisciplinePhotosExport>;
 
 const STORE = "photos";
 const MAX_EDGE = 1600;
@@ -82,8 +88,56 @@ export async function deletePhoto(disciplineId: string, side: PhotoSide): Promis
   emitPhotosChanged(disciplineId);
 }
 
+
 export async function deletePhotosForDiscipline(disciplineId: string): Promise<void> {
-  await Promise.all(PHOTO_SIDES.map((side) => withStore("readwrite", (store) => store.delete(photoKey(disciplineId, side)))));
+  const db = await openPhotoDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      const store = tx.objectStore(STORE);
+      const request = store.getAllKeys();
+      request.onsuccess = () => {
+        for (const key of request.result) {
+          const value = String(key);
+          if (
+            value === photoKey(disciplineId, "front") ||
+            value === photoKey(disciplineId, "back") ||
+            value.startsWith(`${disciplineId}:ce:`)
+          ) {
+            store.delete(key);
+          }
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("Photo storage failed."));
+    });
+  } finally {
+    db.close();
+  }
+  emitPhotosChanged(disciplineId);
+}
+
+function cePhotoKey(disciplineId: string, entryId: string): string {
+  return `${disciplineId}:ce:${entryId}`;
+}
+
+export async function getCePhoto(disciplineId: string, entryId: string): Promise<Blob | null> {
+  try {
+    const record = await withStore<{ blob?: Blob } | undefined>("readonly", (store) => store.get(cePhotoKey(disciplineId, entryId)));
+    return record?.blob ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function putCePhoto(disciplineId: string, entryId: string, blob: Blob): Promise<void> {
+  const record = { disciplineId, entryId, blob, updatedAt: new Date().toISOString() };
+  await withStore("readwrite", (store) => store.put(record, cePhotoKey(disciplineId, entryId)));
+  emitPhotosChanged(disciplineId);
+}
+
+export async function deleteCePhoto(disciplineId: string, entryId: string): Promise<void> {
+  await withStore("readwrite", (store) => store.delete(cePhotoKey(disciplineId, entryId)));
   emitPhotosChanged(disciplineId);
 }
 
@@ -92,29 +146,43 @@ export async function clearAllPhotos(): Promise<void> {
   emitPhotosChanged();
 }
 
-export async function exportPhotosFor(disciplineIds: string[]): Promise<ExportedPhotos> {
+export async function exportPhotosFor(
+  cards: Array<{ id: string; ceEntryIds?: string[] }>,
+): Promise<ExportedPhotos> {
   const photos: ExportedPhotos = {};
-  for (const id of disciplineIds) {
-    const pair: Partial<Record<PhotoSide, ExportedPhoto>> = {};
+  for (const card of cards) {
+    const bundle: DisciplinePhotosExport = {};
     for (const side of PHOTO_SIDES) {
-      const blob = await getPhoto(id, side);
+      const blob = await getPhoto(card.id, side);
       if (!blob) continue;
-      pair[side] = { mime: "image/jpeg", data: await blobToBase64(blob) };
+      bundle[side] = { mime: "image/jpeg", data: await blobToBase64(blob) };
     }
-    if (pair.front || pair.back) photos[id] = pair;
+    const ce: Record<string, ExportedPhoto> = {};
+    for (const entryId of card.ceEntryIds ?? []) {
+      const blob = await getCePhoto(card.id, entryId);
+      if (!blob) continue;
+      ce[entryId] = { mime: "image/jpeg", data: await blobToBase64(blob) };
+    }
+    if (Object.keys(ce).length > 0) bundle.ce = ce;
+    if (bundle.front || bundle.back || bundle.ce) photos[card.id] = bundle;
   }
   return photos;
 }
 
 export async function replaceAllPhotos(photos: ExportedPhotos): Promise<void> {
   await clearAllPhotos();
-  for (const [disciplineId, pair] of Object.entries(photos)) {
+  for (const [disciplineId, bundle] of Object.entries(photos)) {
     for (const side of PHOTO_SIDES) {
-      const entry = pair[side];
+      const entry = bundle[side];
       if (!entry) continue;
       const blob = base64ToBlob(entry.data, "image/jpeg");
       const record: PhotoRecord = { disciplineId, side, blob, updatedAt: new Date().toISOString() };
       await withStore("readwrite", (store) => store.put(record, photoKey(disciplineId, side)));
+    }
+    for (const [entryId, entry] of Object.entries(bundle.ce ?? {})) {
+      const blob = base64ToBlob(entry.data, "image/jpeg");
+      const record = { disciplineId, entryId, blob, updatedAt: new Date().toISOString() };
+      await withStore("readwrite", (store) => store.put(record, cePhotoKey(disciplineId, entryId)));
     }
   }
   emitPhotosChanged();
@@ -122,9 +190,10 @@ export async function replaceAllPhotos(photos: ExportedPhotos): Promise<void> {
 
 export function countExportedPhotos(photos: ExportedPhotos): number {
   let count = 0;
-  for (const pair of Object.values(photos)) {
-    if (pair.front) count += 1;
-    if (pair.back) count += 1;
+  for (const bundle of Object.values(photos)) {
+    if (bundle.front) count += 1;
+    if (bundle.back) count += 1;
+    if (bundle.ce) count += Object.keys(bundle.ce).length;
   }
   return count;
 }
@@ -138,12 +207,20 @@ export function normalizeExportedPhotos(
   for (const [rawId, pairValue] of Object.entries(value as Record<string, unknown>)) {
     if (!rawId || !pairValue || typeof pairValue !== "object" || Array.isArray(pairValue)) continue;
     const pair = pairValue as Record<string, unknown>;
-    const next: Partial<Record<PhotoSide, ExportedPhoto>> = {};
+    const next: DisciplinePhotosExport = {};
     for (const side of PHOTO_SIDES) {
       const photo = normalizeOnePhoto(pair[side]);
       if (photo) next[side] = photo;
     }
-    if (!next.front && !next.back) continue;
+    if (pair.ce && typeof pair.ce === "object" && !Array.isArray(pair.ce)) {
+      const ce: Record<string, ExportedPhoto> = {};
+      for (const [entryId, photoValue] of Object.entries(pair.ce as Record<string, unknown>)) {
+        const photo = normalizeOnePhoto(photoValue);
+        if (entryId && photo) ce[entryId] = photo;
+      }
+      if (Object.keys(ce).length > 0) next.ce = ce;
+    }
+    if (!next.front && !next.back && !next.ce) continue;
     const id = idMap[rawId] ?? rawId;
     photos[id] = next;
   }

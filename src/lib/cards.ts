@@ -4,6 +4,7 @@ import {
   APP_ID,
   EXPIRING_WINDOW_DAYS,
   type AppData,
+  type CeEntry,
   type ClassLog,
   type CycleRecord,
   type Discipline,
@@ -25,6 +26,8 @@ export function emptyDraft(): DisciplineDraft {
     cycleStartDate: "",
     classesTaught: "0",
     classesRequired: "",
+    ceUnit: "",
+    ceHoursRequired: "",
     notes: "",
   };
 }
@@ -37,6 +40,9 @@ export function draftFromDiscipline(discipline: Discipline): DisciplineDraft {
     classesTaught: String(discipline.classesTaught),
     classesRequired:
       discipline.classesRequired === null ? "" : String(discipline.classesRequired),
+    ceUnit: discipline.ceUnit ?? "",
+    ceHoursRequired:
+      discipline.ceHoursRequired === null ? "" : String(discipline.ceHoursRequired),
     notes: discipline.notes,
   };
 }
@@ -51,6 +57,9 @@ export function createDiscipline(name: string, now = new Date()): Discipline {
     cycleStartDate: null,
     classesTaught: 0,
     classesRequired: null,
+    ceUnit: "",
+    ceHoursRequired: null,
+    ceEntries: [],
     notes: "",
     cycleId,
     cycles: [
@@ -60,6 +69,8 @@ export function createDiscipline(name: string, now = new Date()): Discipline {
         expirationDate: null,
         classesRequired: null,
         classesTaughtAtClose: null,
+        ceHoursRequired: null,
+        ceHoursAtClose: null,
         closedOn: null,
       },
     ],
@@ -89,6 +100,10 @@ export function disciplineStatuses(discipline: Discipline, now = new Date()): St
   if (discipline.classesTaught < discipline.classesRequired) {
     chips.push({ kind: "requirement", label: "Requirement not yet met" });
   }
+  const ceRequired = discipline.ceHoursRequired;
+  if (ceRequired !== null && ceHoursLogged(discipline) + 1e-9 < ceRequired) {
+    chips.push({ kind: "ce", label: `${ceUnitLabel(discipline)} not yet met` });
+  }
   if (chips.length === 0) {
     chips.push({ kind: "ok", label: "OK" });
   }
@@ -99,6 +114,7 @@ const STATUS_PRIORITY: StatusKind[] = [
   "expired",
   "expiring",
   "requirement",
+  "ce",
   "needs-details",
   "ok",
 ];
@@ -179,6 +195,12 @@ export function summaryText(disciplines: Discipline[], now = new Date()): string
   if (expiring > 1) return `${expiring} cards expire within 90 days.`;
   if (requirement === 1) return "1 card still needs classes.";
   if (requirement > 1) return `${requirement} cards still need classes.`;
+  const ceShort = disciplines.filter(
+    (discipline) =>
+      discipline.ceHoursRequired !== null && ceHoursLogged(discipline) + 1e-9 < discipline.ceHoursRequired,
+  ).length;
+  if (ceShort === 1) return "1 card still needs continuing education.";
+  if (ceShort > 1) return `${ceShort} cards still need continuing education.`;
   if (details > 0) return "Add expiration dates and how many classes each card requires.";
   return "Every card is in good standing.";
 }
@@ -224,6 +246,8 @@ export function applyDisciplineInput(
     cycleStartDate: input.cycleStartDate,
     classesTaught: input.classesTaught,
     classesRequired: input.classesRequired,
+    ceUnit: input.ceUnit.trim(),
+    ceHoursRequired: input.ceHoursRequired,
     cycles: discipline.cycles.map((cycle) =>
       cycle.id === discipline.cycleId
         ? {
@@ -231,6 +255,7 @@ export function applyDisciplineInput(
             startDate: input.cycleStartDate,
             expirationDate: input.expirationDate,
             classesRequired: input.classesRequired,
+            ceHoursRequired: input.ceHoursRequired,
           }
         : cycle,
     ),
@@ -244,6 +269,7 @@ export function startNewCycle(
     expirationDate: string;
     cycleStartDate: string | null;
     classesRequired: number | null;
+    ceHoursRequired: number | null;
   },
   now = new Date(),
 ): Discipline {
@@ -257,6 +283,8 @@ export function startNewCycle(
           expirationDate: discipline.expirationDate,
           classesRequired: discipline.classesRequired,
           classesTaughtAtClose: discipline.classesTaught,
+          ceHoursRequired: discipline.ceHoursRequired,
+          ceHoursAtClose: ceHoursLogged(discipline),
           closedOn,
         }
       : cycle,
@@ -267,6 +295,8 @@ export function startNewCycle(
     expirationDate: input.expirationDate,
     classesRequired: input.classesRequired,
     classesTaughtAtClose: null,
+    ceHoursRequired: input.ceHoursRequired,
+    ceHoursAtClose: null,
     closedOn: null,
   };
   return {
@@ -275,10 +305,118 @@ export function startNewCycle(
     cycleStartDate: input.cycleStartDate,
     classesRequired: input.classesRequired,
     classesTaught: 0,
+    ceHoursRequired: input.ceHoursRequired,
     cycleId,
     cycles: [...cycles, nextCycle],
     updatedAt: now.toISOString(),
   };
+}
+
+
+const CE_TITLE_LIMIT = 120;
+const CE_CATEGORY_LIMIT = 80;
+
+export function formatHours(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+}
+
+export const UNIT_PRESETS = ["hours", "CEUs", "credits", "contact hours", "PDHs"] as const;
+const UNIT_LIMIT = 40;
+
+export function ceUnitLabel(discipline: Pick<Discipline, "ceUnit">, plural = true): string {
+  const unit = (discipline.ceUnit ?? "").trim();
+  if (unit) return unit;
+  return plural ? "units" : "unit";
+}
+
+export function usedCeCategories(discipline: Discipline): string[] {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const entry of discipline.ceEntries ?? []) {
+    const name = entry.category.trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    names.push(name);
+  }
+  return names;
+}
+
+export function ceEntriesInCycle(discipline: Discipline, cycleId = discipline.cycleId): CeEntry[] {
+  return (discipline.ceEntries ?? []).filter((entry) => entry.cycleId === cycleId);
+}
+
+export function ceHoursLogged(discipline: Discipline, cycleId = discipline.cycleId): number {
+  const total = ceEntriesInCycle(discipline, cycleId).reduce((sum, entry) => sum + entry.hours, 0);
+  return Math.round(total * 100) / 100;
+}
+
+export function addCeEntry(
+  discipline: Discipline,
+  input: { date: string; title: string; hours: number; category: string; id?: string },
+  now = new Date(),
+): Discipline {
+  const entry: CeEntry = {
+    id: input.id ?? crypto.randomUUID(),
+    at: now.toISOString(),
+    date: input.date,
+    title: input.title.trim(),
+    hours: input.hours,
+    category: input.category.trim(),
+    cycleId: discipline.cycleId,
+  };
+  return {
+    ...discipline,
+    ceEntries: [...(discipline.ceEntries ?? []), entry],
+    updatedAt: now.toISOString(),
+  };
+}
+
+export function removeCeEntry(discipline: Discipline, entryId: string, now = new Date()): Discipline {
+  return {
+    ...discipline,
+    ceEntries: (discipline.ceEntries ?? []).filter((entry) => entry.id !== entryId),
+    updatedAt: now.toISOString(),
+  };
+}
+
+export type CeDraft = {
+  date: string;
+  title: string;
+  hours: string;
+  category: string;
+};
+
+export function emptyCeDraft(now = new Date()): CeDraft {
+  return { date: todayISO(now), title: "", hours: "", category: "" };
+}
+
+export function parseCeDraft(draft: CeDraft):
+  | { ok: true; value: { date: string; title: string; hours: number; category: string } }
+  | { ok: false; errors: Partial<Record<keyof CeDraft, string>> } {
+  const errors: Partial<Record<keyof CeDraft, string>> = {};
+  const date = draft.date.trim();
+  if (!date) errors.date = "Enter the course date.";
+  else if (!isValidISODate(date)) errors.date = "Enter a real date.";
+
+  const title = draft.title.trim();
+  if (!title) errors.title = "Enter the course or title.";
+  else if (title.length > CE_TITLE_LIMIT) errors.title = `Keep the title to ${CE_TITLE_LIMIT} characters.`;
+
+  const hours = decimalHours(draft.hours);
+  if (hours === "empty" || hours === "invalid" || hours === 0) {
+    errors.hours = "Enter an amount greater than 0, up to 999, with at most two decimal places.";
+  }
+
+  const category = draft.category.trim();
+  if (category.length > CE_CATEGORY_LIMIT) {
+    errors.category = `Keep the category to ${CE_CATEGORY_LIMIT} characters.`;
+  }
+
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  return { ok: true, value: { date, title, hours: hours as number, category } };
 }
 
 function optionalDate(value: string, label: string): { value: string | null; error?: string } {
@@ -295,12 +433,21 @@ function wholeNumber(value: string): number | "empty" | "invalid" {
   return Number(trimmed);
 }
 
+function decimalHours(value: string): number | "empty" | "invalid" {
+  const trimmed = value.trim();
+  if (!trimmed) return "empty";
+  if (!/^\d{1,3}(?:\.\d{1,2})?$/.test(trimmed)) return "invalid";
+  const amount = Number(trimmed);
+  if (!Number.isFinite(amount) || amount < 0 || amount > 999) return "invalid";
+  return Math.round(amount * 100) / 100;
+}
+
 export function parseDraft(draft: DisciplineDraft):
   | { ok: true; value: DisciplineInput }
   | { ok: false; errors: FieldErrors } {
   const errors: FieldErrors = {};
   const name = draft.name.trim();
-  if (!name) errors.name = "Enter a discipline name.";
+  if (!name) errors.name = "Enter a name.";
   else if (name.length > NAME_LIMIT) errors.name = `Keep the name to ${NAME_LIMIT} characters.`;
 
   const expiration = optionalDate(draft.expirationDate, "expiration date");
@@ -312,6 +459,12 @@ export function parseDraft(draft: DisciplineDraft):
   if (taught === "invalid") errors.classesTaught = "Use a whole number from 0 to 999.";
   const required = wholeNumber(draft.classesRequired);
   if (required === "invalid") errors.classesRequired = "Use a whole number from 0 to 999, or leave it blank.";
+  const ceUnit = draft.ceUnit.trim();
+  if (ceUnit.length > UNIT_LIMIT) errors.ceUnit = `Keep the unit name to ${UNIT_LIMIT} characters.`;
+  const ceRequired = decimalHours(draft.ceHoursRequired);
+  if (ceRequired === "invalid") {
+    errors.ceHoursRequired = "Use a number from 0 to 999, with at most two decimal places, or leave it blank.";
+  }
 
   if (draft.notes.trim().length > NOTES_LIMIT) {
     errors.notes = `Keep notes to ${NOTES_LIMIT} characters.`;
@@ -327,6 +480,8 @@ export function parseDraft(draft: DisciplineDraft):
       cycleStartDate: cycleStart.value,
       classesTaught: taught === "empty" || taught === "invalid" ? 0 : taught,
       classesRequired: required === "empty" || required === "invalid" ? null : required,
+      ceUnit,
+      ceHoursRequired: ceRequired === "empty" || ceRequired === "invalid" ? null : ceRequired,
       notes: draft.notes.trim(),
     },
   };
@@ -336,12 +491,18 @@ export type CycleDraft = {
   expirationDate: string;
   cycleStartDate: string;
   classesRequired: string;
+  ceHoursRequired: string;
 };
 
 export function parseCycleDraft(draft: CycleDraft):
   | {
       ok: true;
-      value: { expirationDate: string; cycleStartDate: string | null; classesRequired: number | null };
+      value: {
+        expirationDate: string;
+        cycleStartDate: string | null;
+        classesRequired: number | null;
+        ceHoursRequired: number | null;
+      };
     }
   | { ok: false; errors: Partial<Record<keyof CycleDraft, string>> } {
   const errors: Partial<Record<keyof CycleDraft, string>> = {};
@@ -354,6 +515,10 @@ export function parseCycleDraft(draft: CycleDraft):
 
   const required = wholeNumber(draft.classesRequired);
   if (required === "invalid") errors.classesRequired = "Use a whole number from 0 to 999, or leave it blank.";
+  const ceRequired = decimalHours(draft.ceHoursRequired);
+  if (ceRequired === "invalid") {
+    errors.ceHoursRequired = "Use a number from 0 to 999, with at most two decimal places, or leave it blank.";
+  }
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
@@ -362,6 +527,7 @@ export function parseCycleDraft(draft: CycleDraft):
       expirationDate: expiration,
       cycleStartDate: cycleStart.value,
       classesRequired: required === "empty" || required === "invalid" ? null : required,
+      ceHoursRequired: ceRequired === "empty" || ceRequired === "invalid" ? null : ceRequired,
     },
   };
 }
@@ -379,6 +545,34 @@ function optionalImportedDate(value: unknown): string | null {
     throw new Error("A card has a date that is not YYYY-MM-DD.");
   }
   return value;
+}
+
+
+function importedHours(value: unknown, label: string, allowNull: boolean): number | null {
+  if (value === null || value === undefined || value === "") {
+    if (allowNull) return null;
+    throw new Error(`${label} is missing.`);
+  }
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 999) {
+    throw new Error(`${label} must be a number from 0 to 999.`);
+  }
+  return Math.round(value * 100) / 100;
+}
+
+function normalizeCeEntry(value: unknown, fallbackCycleId: string): CeEntry | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  if (typeof record.title !== "string" || !record.title.trim()) return null;
+  if (typeof record.date !== "string" || !isValidISODate(record.date)) return null;
+  if (typeof record.hours !== "number" || !Number.isFinite(record.hours) || record.hours <= 0 || record.hours > 999) {
+    return null;
+  }
+  const title = record.title.trim().slice(0, CE_TITLE_LIMIT);
+  const category = typeof record.category === "string" ? record.category.trim().slice(0, CE_CATEGORY_LIMIT) : "";
+  const at = typeof record.at === "string" ? record.at : `${record.date}T12:00:00.000Z`;
+  const cycleId = typeof record.cycleId === "string" && record.cycleId ? record.cycleId : fallbackCycleId;
+  const id = typeof record.id === "string" && record.id ? record.id : crypto.randomUUID();
+  return { id, at, date: record.date, title, hours: Math.round(record.hours * 100) / 100, category, cycleId };
 }
 
 function importedCount(value: unknown, label: string, allowNull: boolean): number | null {
@@ -412,6 +606,8 @@ function normalizeCycle(value: unknown): CycleRecord | null {
     expirationDate: optionalImportedDate(record.expirationDate),
     classesRequired: importedCount(record.classesRequired, "Classes required", true),
     classesTaughtAtClose: importedCount(record.classesTaughtAtClose, "Classes taught", true),
+    ceHoursRequired: importedHours(record.ceHoursRequired, "Continuing-education requirement", true),
+    ceHoursAtClose: importedHours(record.ceHoursAtClose, "Continuing-education total at renewal", true),
     closedOn: optionalImportedDate(record.closedOn),
   };
 }
@@ -450,6 +646,8 @@ export function normalizeDiscipline(value: unknown, index: number): Discipline {
         expirationDate: optionalImportedDate(record.expirationDate),
         classesRequired: importedCount(record.classesRequired, "Classes required", true),
         classesTaughtAtClose: null,
+        ceHoursRequired: importedHours(record.ceHoursRequired, "Continuing-education requirement", true),
+        ceHoursAtClose: null,
         closedOn: null,
       },
     ];
@@ -466,6 +664,14 @@ export function normalizeDiscipline(value: unknown, index: number): Discipline {
     cycleStartDate: optionalImportedDate(record.cycleStartDate),
     classesTaught: importedCount(record.classesTaught ?? 0, `Card ${index + 1} class count`, false) ?? 0,
     classesRequired: importedCount(record.classesRequired, `Card ${index + 1} classes required`, true),
+    ceUnit: typeof record.ceUnit === "string" ? record.ceUnit.trim().slice(0, UNIT_LIMIT) : "",
+    ceHoursRequired: importedHours(record.ceHoursRequired, `Card ${index + 1} continuing-education requirement`, true),
+    ceEntries: Array.isArray(record.ceEntries)
+      ? record.ceEntries.flatMap((entry) => {
+          const item = normalizeCeEntry(entry, cycleId);
+          return item ? [item] : [];
+        })
+      : [],
     notes,
     cycleId,
     cycles,

@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Card Tracker",
   description:
-    "Track certification cards, expiration dates, and class requirements. Saved on this device.",
+    "Track certifications, licenses, permits, or anything that expires. Saved on this device.",
   applicationName: "Card Tracker",
   appleWebApp: {
     capable: true,
